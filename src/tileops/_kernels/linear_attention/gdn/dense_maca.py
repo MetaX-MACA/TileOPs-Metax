@@ -8,7 +8,6 @@ modules.
 """
 
 import functools
-from typing import Tuple
 
 import tilelang
 import tilelang.language as T
@@ -85,8 +84,8 @@ def _pick_stage_tiles(
     dim_v: int,
     smem_fn,
     stage: str,
-    candidates: Tuple[int, ...] = _TILE_CANDIDATES,
-) -> Tuple[int, int]:
+    candidates: tuple[int, ...] = _TILE_CANDIDATES,
+) -> tuple[int, int]:
     best = None
     for bk in candidates:
         if dim_k % bk != 0:
@@ -666,7 +665,7 @@ class GatedDeltaNetDensePrefillFwdMACAKernel(Kernel):
         cu_seqlens_cpu: torch.Tensor | None = None,
         A_log: torch.Tensor | None = None,
         dt_bias: torch.Tensor | None = None,
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         del initial_state, cu_seqlens, cu_seqlens_cpu, A_log, dt_bias
         self._require_cuda(q=q, k=k, v=v, g=g, beta=beta)
         o, _states, final_state, _g_cum = run_dense_prefill_maca(

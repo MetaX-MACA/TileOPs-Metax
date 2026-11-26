@@ -12,7 +12,6 @@ Pipeline (same ABI as GatedDeltaNetFwdKernel):
 import functools
 import itertools
 import math
-from typing import Dict, Optional, Tuple
 
 import tilelang
 import tilelang.language as T
@@ -127,8 +126,8 @@ def _pick_stage_tiles(
     dim_v: int,
     smem_fn,
     stage: str,
-    candidates: Tuple[int, ...] = _TILE_CANDIDATES,
-) -> Tuple[int, int]:
+    candidates: tuple[int, ...] = _TILE_CANDIDATES,
+) -> tuple[int, int]:
     best = None
     for bk in candidates:
         if dim_k % bk != 0:
@@ -200,7 +199,7 @@ def _plan_fwd_config(
     }
 
 
-def _maca_thread_candidates(m: int, n: int) -> Tuple[int, ...]:
+def _maca_thread_candidates(m: int, n: int) -> tuple[int, ...]:
     """Return the distinct safe launch widths worth timing for one MMA shape."""
     candidates = []
     for requested in (64, 128, 256):
@@ -869,7 +868,7 @@ def _gated_deltanet_fwd_wrapped_kernel_maca(
     v: torch.Tensor,
     g: torch.Tensor,
     beta: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     del fused_num_stages
     g_cum = _chunk_local_cumsum(g.float(), chunk_size).to(g.dtype)
 
@@ -939,7 +938,7 @@ def _gated_deltanet_fwd_wrapped_kernel_maca_fake(
     v: torch.Tensor,
     g: torch.Tensor,
     beta: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     del (
         dtype,
         fused_num_stages,
@@ -980,7 +979,7 @@ class GatedDeltaNetFwdMACAKernel(Kernel):
         dim_k: int,
         dim_v: int,
         dtype: str = "float32",
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ):
         super().__init__()
@@ -1057,7 +1056,7 @@ class GatedDeltaNetFwdMACAKernel(Kernel):
             for threads in _maca_thread_candidates(self.chunk_size, default["o_block_v"])
         ]
 
-        def tune_stage(label: str, jit_kernel, candidates: list[dict]) -> Dict[str, int]:
+        def tune_stage(label: str, jit_kernel, candidates: list[dict]) -> dict[str, int]:
             print(f"Autotuning {label} ({len(candidates)} configs)...")
             tuned = self.tune_jit_kernel(
                 jit_kernel,
@@ -1116,7 +1115,7 @@ class GatedDeltaNetFwdMACAKernel(Kernel):
         v: torch.Tensor,
         g: torch.Tensor,
         beta: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         cfg = self.config
         defaults = self.default_config
         return _gated_deltanet_fwd_wrapped_kernel_maca(
@@ -1156,7 +1155,7 @@ class GatedDeltaNetFwdBTHDMACAKernel(GatedDeltaNetFwdMACAKernel):
         v: torch.Tensor,
         g: torch.Tensor,
         beta: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         o, S, Aw, Au = super().forward(
             q.permute(0, 2, 1, 3).contiguous(),
             k.permute(0, 2, 1, 3).contiguous(),

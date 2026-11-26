@@ -16,7 +16,6 @@ Shared-memory accounting matches the original dual-buffer layout
 """
 
 import functools
-from typing import Optional
 
 import tilelang
 import tilelang.language as T
@@ -401,7 +400,7 @@ class ArgreduceMACAKernel(Kernel, ArgreduceFwdInterface):
             return "serves one contiguous last-axis reduction"
         return super().refusal(call)
 
-    def __init__(self, call: ArgreduceCall, config: Optional[dict] = None):
+    def __init__(self, call: ArgreduceCall, config: dict | None = None):
         super().__init__(device_index=call.device.index if call.device is not None else None)
         if call.op_kind not in _ARGREDUCE_KINDS:
             raise ValueError(

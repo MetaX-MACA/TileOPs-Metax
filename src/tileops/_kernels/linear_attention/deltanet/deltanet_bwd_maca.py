@@ -1,7 +1,6 @@
 """DeltaNet backward MACA path: smem-safe bwd_parallel + dh_recurrence + wu_bwd."""
 
 import functools
-from typing import Optional, Tuple
 
 import tilelang
 import tilelang.language as T
@@ -371,7 +370,7 @@ def _deltanet_bwd_wrapped_kernel_maca(
     Au: torch.Tensor,
     w: torch.Tensor,
     u: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     from tileops._kernels.linear_attention.deltanet.compute_w_u_bwd_maca import (
         compute_w_u_bwd_tl_maca,
     )
@@ -437,7 +436,7 @@ def _deltanet_bwd_wrapped_kernel_maca_fake(
     Au: torch.Tensor,
     w: torch.Tensor,
     u: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     dq = torch.empty(batch, head, seq_len, dim_k, dtype=q.dtype, device=q.device)
     dk = torch.empty_like(dq)
     dv = torch.empty(batch, head, seq_len, dim_v, dtype=v.dtype, device=v.device)
@@ -461,7 +460,7 @@ class DeltaNetBwdMACAKernel(Kernel):
         dim_k: int,
         dim_v: int,
         dtype: str = "float32",
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ):
         super().__init__()
@@ -566,7 +565,7 @@ class DeltaNetBwdMACAKernel(Kernel):
         Au: torch.Tensor,
         w: torch.Tensor,
         u: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         return _deltanet_bwd_wrapped_kernel_maca(
             self.batch,
             self.head,

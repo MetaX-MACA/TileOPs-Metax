@@ -6,7 +6,7 @@ and is unresolved on MACA codegen.
 """
 
 import functools
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import tilelang
 import tilelang.language as T
@@ -182,7 +182,7 @@ class GEMMMACAKernel(Kernel, GEMMFwdInterface):
         n: int,
         k: int,
         dtype: torch.dtype,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
         trans_a: bool = False,
         trans_b: bool = False,
@@ -379,7 +379,7 @@ class GemvMACAKernel(Kernel):
         n: int,
         k: int,
         dtype: torch.dtype,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
         *,
         mode: str = "lhs_row",
@@ -457,7 +457,7 @@ class SmallBatchGEMMMACAKernel(Kernel):
         n: int,
         k: int,
         dtype: torch.dtype,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
         device_index: int | None = None,
     ) -> None:

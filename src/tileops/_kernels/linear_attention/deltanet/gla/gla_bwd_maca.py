@@ -6,7 +6,7 @@ output band of size ``sub_chunk_size`` at a time.
 """
 
 import functools
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 import tilelang
 import torch
@@ -776,7 +776,7 @@ class GLABwdMACAKernel(Kernel):
         chunk_size: int = 64,
         scale: float = -1.0,
         dtype: torch.dtype = torch.float32,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ) -> None:
         super().__init__()
@@ -960,7 +960,7 @@ class GLABwdMACAKernel(Kernel):
         do: torch.Tensor,
         dht: torch.Tensor,
         has_initial_state: bool = False,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         dtype_torch = self.dtype
 
         g_cumsum = self._g_fn(g.to(dtype_torch))

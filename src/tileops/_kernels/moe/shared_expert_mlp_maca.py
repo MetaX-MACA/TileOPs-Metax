@@ -8,7 +8,7 @@ SiLU-mul reuses the CUDA-safe factory from ``shared_expert_mlp``.
 """
 
 import functools
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import tilelang
 import tilelang.language as T
@@ -123,7 +123,7 @@ class SharedExpertMLPMACAKernel(Kernel):
         hidden_size: int,
         ffn_size: int,
         dtype: torch.dtype = torch.bfloat16,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ):
         super().__init__()
