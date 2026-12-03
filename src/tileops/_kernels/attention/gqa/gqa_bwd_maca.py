@@ -1,7 +1,7 @@
 """GQA backward kernels for MACA."""
 
 import functools
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 import tilelang
 import tilelang.language as T
@@ -67,7 +67,7 @@ class FlashAttnBwdPostprocessMACAKernel(Kernel):
         seq_len: int,
         dim: int,
         dtype: torch.dtype,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ) -> None:
         super().__init__()
@@ -220,7 +220,7 @@ class GQABwdMACAKernel(Kernel):
         dim: int,
         is_causal: bool,
         dtype: torch.dtype,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ) -> None:
         super().__init__()
@@ -259,5 +259,5 @@ class GQABwdMACAKernel(Kernel):
     def autotune_configs(self) -> list[dict]:
         return tile_stage_thread_configs()
 
-    def forward(self, *inputs: Tuple[torch.Tensor, ...]) -> Tuple[torch.Tensor, ...]:
+    def forward(self, *inputs: tuple[torch.Tensor, ...]) -> tuple[torch.Tensor, ...]:
         return self.kernel(**self.config)(*inputs)

@@ -6,7 +6,7 @@ layout would exceed MACA's 64 KiB/block budget.
 """
 
 import functools
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 import tilelang
 import torch
@@ -57,13 +57,13 @@ def _pick_o_tiles(
     dim_k: int,
     dim_v: int,
     dtype: str,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Pick the largest (sub_chunk_size, block_v) that fits MACA smem."""
     full_used = _o_smem_bytes(chunk_size, dim_k, dim_v, dtype, chunk_size, dim_v)
     if full_used <= _MACA_SMEM_CAP:
         return chunk_size, dim_v
 
-    best: Tuple[int, int, int] | None = None
+    best: tuple[int, int, int] | None = None
     bc = chunk_size
     while bc >= GEMM_MIN_N:
         if chunk_size % bc != 0:
@@ -575,7 +575,7 @@ class GLAFwdMACAKernel(Kernel):
         scale: float = -1.0,
         output_final_state: bool = False,
         dtype: torch.dtype = torch.float16,
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ) -> None:
         super().__init__()
@@ -726,8 +726,8 @@ class GLAFwdMACAKernel(Kernel):
         k: torch.Tensor,
         v: torch.Tensor,
         g: torch.Tensor,
-        initial_state: Optional[torch.Tensor] = None,
-    ) -> tuple[torch.Tensor, Optional[torch.Tensor]]:
+        initial_state: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
         B, H, K, V = self.batch, self.heads, self.dim_k, self.dim_v
         dtype_torch = getattr(torch, self.dtype_name)
 

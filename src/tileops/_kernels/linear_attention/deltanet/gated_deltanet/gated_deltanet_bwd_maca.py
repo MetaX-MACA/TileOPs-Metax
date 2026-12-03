@@ -11,7 +11,6 @@ Backward (split for SM utilisation):
 
 import functools
 import math
-from typing import Optional, Tuple
 
 import tilelang
 import tilelang.language as T
@@ -164,7 +163,7 @@ def _resolve_recurrence_for_bv(
     block_v: int,
     *,
     for_segmented: bool = False,
-) -> Tuple[int, int, int]:
+) -> tuple[int, int, int]:
     """Honor forced BV; pick largest BK (and k_tiled) that fits under 64KiB.
 
     Returns ``(block_k, block_v, recurrence_k_tiled)``.
@@ -210,7 +209,7 @@ def _wu_bwd_smem(chunk_size: int, bk: int, bv: int, dtype: str) -> int:
     )
 
 
-def _pick_stage_tiles(dim_k: int, dim_v: int, smem_fn, stage: str) -> Tuple[int, int]:
+def _pick_stage_tiles(dim_k: int, dim_v: int, smem_fn, stage: str) -> tuple[int, int]:
     best = None
     for bk in _TILE_CANDIDATES:
         if dim_k % bk != 0:
@@ -2115,7 +2114,7 @@ def _gated_deltanet_bwd_wrapped_kernel(
     g: torch.Tensor,
     beta: torch.Tensor,
     S: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     g_cum = _chunk_local_cumsum(g.float(), chunk_size).to(g.dtype)
 
     fused_fn = _fused_prepare_compute_w_u_maca_tl(
@@ -2336,7 +2335,7 @@ def _gated_deltanet_bwd_wrapped_kernel_fake(
     g: torch.Tensor,
     beta: torch.Tensor,
     S: torch.Tensor,
-) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     del (
         dtype,
         num_stages,
@@ -2394,7 +2393,7 @@ class GatedDeltaNetBwdMACAKernel(Kernel):
         dim_k: int,
         dim_v: int,
         dtype: str = "float32",
-        config: Optional[dict] = None,
+        config: dict | None = None,
         tune: bool = False,
     ):
         super().__init__()
@@ -2428,7 +2427,7 @@ class GatedDeltaNetBwdMACAKernel(Kernel):
         g: torch.Tensor,
         beta: torch.Tensor,
         S: torch.Tensor,
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         cfg = self.config
         defaults = self.default_config
         return _gated_deltanet_bwd_wrapped_kernel(
