@@ -12,6 +12,7 @@ Staged design:
     Pass 1a: Reduce dconv_w from the buffered d_silu values, one run of tokens a CTA
     Pass 1b: Conv transpose -> RMSNorm(v_hat) bwd -> d(v_hat)
     Pass 2:  Gate bwd -> RMSNorm(H) bwd, RMSNorm(k) bwd -> dH, dk, dv
+    Pass 3:  Reduce weight gradients in token and run order
 """
 
 from typing import Optional
@@ -42,7 +43,7 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
     token_runs = -(-tokens // run_len)
 
     @tilelang.jit(
-        out_idx=[12, 13, 14, 15, 16, 17, 18, 19],
+        out_idx=[12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
         compile_flags=["-O3", "-DENABLE_BF16"],
     )
     def _func(threads):
@@ -68,15 +69,9 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
             dconv_w: T.Tensor((KS, d_padded), accum_dtype),
             dvhat_buf: T.Tensor((M, seq_len, d_padded), accum_dtype),
             dvhat_out: T.Tensor((M, seq_len, d_padded), accum_dtype),
+            drms_v_parts: T.Tensor((M, seq_len, d_padded), accum_dtype),
+            dconv_parts: T.Tensor((KS, token_runs, d_padded), accum_dtype),
         ):
-            with T.Kernel(1, threads=threads) as (bx,):
-                for j in T.Parallel(d_padded):
-                    drms_w_h[j] = 0.0
-                    drms_w_v[j] = 0.0
-                if token_runs > 1:
-                    for p, j in T.Parallel(KS, d_padded):
-                        dconv_w[p, j] = 0.0
-
             with T.Kernel(seq_len, M, threads=threads) as (bx, by):
                 dy_local = T.alloc_fragment((d_padded,), accum_dtype)
                 conv_out = T.alloc_fragment((d_padded,), accum_dtype)
@@ -117,8 +112,7 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
                 for j in T.Parallel(d_padded):
                     dvhat_buf[bid, tid, j] = d_silu[j]
 
-            # One CTA a (tap, run of tokens). A lone run stores its sum; several runs add
-            # theirs into dconv_w, which the first launch zeroed.
+            # Each (tap, run) has a unique destination, independent of CTA order.
             with T.Kernel(KS, token_runs, threads=threads) as (bx, by):
                 dconv_local = T.alloc_fragment((d_padded,), accum_dtype)
                 p = bx
@@ -142,12 +136,8 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
                         dconv_local[j] += T.if_then_else(
                             token_live, dvhat_buf[tok_b, tok_t, j] * normed, 0.0
                         )
-                if token_runs > 1:
-                    for j in T.Parallel(d_padded):
-                        T.atomic_add(dconv_w[p, j], dconv_local[j])
-                else:
-                    for j in T.Parallel(d_padded):
-                        dconv_w[p, j] = dconv_local[j]
+                for j in T.Parallel(d_padded):
+                    dconv_parts[p, by, j] = dconv_local[j]
 
             # d(v_hat_norm[t,j]) = sum_p conv_w[p,j] * d_silu[t+(KS-1)-p, j]
             # Then RMSNorm bwd: d(vhat) from d(v_hat_norm) + dY residual
@@ -184,10 +174,7 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
 
                 # drms_w_v: d(w_v[j]) += d_vnorm[j] * vhat[j] * rrms_v
                 for j in T.Parallel(d_padded):
-                    T.atomic_add(
-                        drms_w_v[j],
-                        d_vnorm[j] * vhat_local[j] * rrms_v_val,
-                    )
+                    drms_v_parts[bid, tid, j] = d_vnorm[j] * vhat_local[j] * rrms_v_val
 
                 # RMSNorm(vhat) -> d(vhat)
                 # d(vhat) = rrms * w * d_vnorm - rrms^3 * vhat * (1/d) * sum(vhat * w * d_vnorm)
@@ -267,12 +254,6 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
                         j
                     ] * dot_h_sum[0] / float(d)
 
-                for j in T.Parallel(d_padded):
-                    T.atomic_add(
-                        drms_w_h[j],
-                        ddot_val * k_norm_local[j] * h_local[j] * rrms_h_val,
-                    )
-
                 # RMSNorm(k) -> dk
                 for j in T.Parallel(d_padded):
                     dot_k_2d[0, j] = (
@@ -287,15 +268,36 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
                     ] * dot_k_sum[0] / float(d)
 
                 for j in T.Parallel(d_padded):
-                    T.atomic_add(
-                        drms_w_h[j],
-                        ddot_val * h_norm_local[j] * k_local[j] * rrms_k_val,
-                    )
-
-                for j in T.Parallel(d_padded):
                     dH[bid, tid, j] = T.cast(dh_local[j], dtype)
                     dk[bid, tid, j] = T.cast(dk_local[j], dtype)
                     dv[bid, tid, j] = T.cast(dv_local[j], dtype)
+
+                # The convolution transpose has finished reading dvhat_buf.
+                # Reuse it for the two contributions to the shared RMS weight.
+                for j in T.Parallel(d_padded):
+                    dvhat_buf[bid, tid, j] = (
+                        ddot_val * k_norm_local[j] * h_local[j] * rrms_h_val
+                        + ddot_val * h_norm_local[j] * k_local[j] * rrms_k_val
+                    )
+
+            # One writer per weight. Cross-CTA floating-point atomics would
+            # round in a different order depending on which block finishes first.
+            with T.Kernel(T.ceildiv(d_padded, threads), KS + 1, threads=threads) as (bx, by):
+                j = bx * threads + T.get_thread_binding()
+                sums = T.alloc_local((2,), accum_dtype)
+                if j < d_padded:
+                    sums[0] = 0.0
+                    if by < KS:
+                        for r in T.serial(token_runs):
+                            sums[0] += dconv_parts[by, r, j]
+                        dconv_w[by, j] = sums[0]
+                    else:
+                        sums[1] = 0.0
+                        for t in T.serial(tokens):
+                            sums[0] += dvhat_buf[t // seq_len, t % seq_len, j]
+                            sums[1] += drms_v_parts[t // seq_len, t % seq_len, j]
+                        drms_w_h[j] = sums[0]
+                        drms_w_v[j] = sums[1]
 
         @T.prim_func
         def main(
@@ -319,6 +321,8 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
             dconv_w: T.Tensor((KS, d_padded), accum_dtype),
             dvhat_buf: T.Tensor((M, seq_len, d_padded), accum_dtype),
             dvhat_out: T.Tensor((M, seq_len, d_padded), accum_dtype),
+            drms_v_parts: T.Tensor((M, seq_len, d_padded), accum_dtype),
+            dconv_parts: T.Tensor((KS, token_runs, d_padded), accum_dtype),
         ):
             _gate_conv_bwd(
                 dY,
@@ -341,6 +345,8 @@ def _engram_gate_conv_bwd_kernel(M, seq_len, d, eps, dtype, run_len):
                 dconv_w,
                 dvhat_buf,
                 dvhat_out,
+                drms_v_parts,
+                dconv_parts,
             )
 
         return main
@@ -355,7 +361,8 @@ class EngramGateConvBwdKernel(Kernel, EngramGateConvBwdInterface):
       Pass 1:  SiLU bwd -> d_silu buffer
       Pass 1a: dconv_w reduction, split into runs of tokens
       Pass 1b: Conv transpose + RMSNorm(vhat) bwd -> d(vhat)
-      Pass 2:  Gate bwd -> dH, dk, dv + drms_w_h accumulation
+      Pass 2:  Gate bwd -> dH, dk, dv + per-token RMS weight contributions
+      Pass 3:  Ordered reduction of convolution and RMS weight gradients
     """
 
     supported_archs: list[int] = [80, 86, 89, 90]
@@ -400,9 +407,8 @@ class EngramGateConvBwdKernel(Kernel, EngramGateConvBwdInterface):
         The target run count is ``ceil(tokens / 8)``, capped at ``4 * sm_count / KS`` so
         the reduction launches at most 4 CTAs per SM. The run length is
         ``ceil(tokens / target)``; the reduction launches ``ceil(tokens / run_len)`` runs,
-        the last of which may be shorter, and none is empty. A run of about 8 rows
-        spreads the d-wide atomic add that ends each CTA over the rows it reads. Both numbers are fitted on H200 over 8 to 65536 tokens;
-        re-measure both to move them.
+        the last of which may be shorter, and none is empty. Each run produces
+        one partial sum per tap and channel for the final reduction.
         """
         target_run = 8
         ctas_per_sm = 4

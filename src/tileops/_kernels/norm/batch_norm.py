@@ -688,9 +688,11 @@ def _batch_norm_fwd_train_whole_kernel(
                     mom = T.cast(momentum, accum_dtype)
                     one = T.cast(1.0, accum_dtype)
                     if has_stats:
-                        running_mean[c] = (one - mom) * params[2] + mom * mean_val
+                        # Specify which product is fused even when tracing changes scheduling.
+                        running_mean[c] = T.ieee_fmaf(mom, mean_val, (one - mom) * params[2])
                         # running_var takes the unbiased variance, as PyTorch does.
-                        running_var[c] = (one - mom) * params[3] + mom * (var_val * n / (n - one))
+                        unbiased = var_val * n / (n - one)
+                        running_var[c] = T.ieee_fmaf(mom, unbiased, (one - mom) * params[3])
 
                     for l in T.serial(L):
                         y[l // S, c, l % S] = T.cast(

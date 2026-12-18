@@ -142,7 +142,13 @@ def _nsa_compressed_fwd_varlen_kernel(
                     if nc == 0 or logsum[i] <= 0:
                         b_lse[i] = -T.infinity(accum_dtype)
                     else:
-                        b_lse[i] = (scores_max[i] * scale_log2 + T.log2(logsum[i])) / LOG2E
+                        # Keep the same rounding when the logarithm is instrumented.
+                        b_lse[i] = (
+                            T.ieee_fmaf(
+                                scores_max[i], T.cast(scale_log2, accum_dtype), T.log2(logsum[i])
+                            )
+                            / LOG2E
+                        )
 
                 T.copy(b_o, output[bos + i_t, i_h * group : (i_h + 1) * group, :dim_v])
                 for i in T.Parallel(group):
