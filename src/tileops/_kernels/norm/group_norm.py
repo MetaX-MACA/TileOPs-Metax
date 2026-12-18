@@ -530,6 +530,18 @@ def _group_norm_no_affine_kernel(M, D, eps, dtype, register_direct, warp_vec):
         else:
             row_reduce = make_row_reduce(block_m, D, D_padded, eps)
 
+        if not register_direct:
+            # Assign the same fp32 groups to each lane even for scalar loads.
+            row_threads = threads // block_m
+            vector = 4
+            while (D_padded // row_threads) % vector:
+                vector //= 2
+            row_layout = T.Fragment(
+                [block_m, D_padded],
+                forward_thread_fn=lambda i, j: i * row_threads + (j // vector) % row_threads,
+                forward_index_fn=lambda i, j: (j // (vector * row_threads)) * vector + j % vector,
+            )
+
         @T.prim_func
         def main(
             x: T.Tensor[(M, D), dtype],
@@ -542,6 +554,7 @@ def _group_norm_no_affine_kernel(M, D, eps, dtype, register_direct, warp_vec):
                     squares = T.alloc_fragment((block_m, D_padded), "float32")
                 else:
                     shared_buf = T.alloc_shared((block_m, D_padded), dtype)
+                    T.annotate_layout({x_f32: row_layout})
                 if shifted:
                     shift = T.alloc_fragment((block_m,), "float32")
                     acc_squares = T.alloc_fragment((block_m,), "float32")

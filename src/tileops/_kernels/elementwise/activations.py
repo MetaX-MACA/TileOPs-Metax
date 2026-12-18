@@ -446,7 +446,9 @@ class GELUAndMulFwdKernel(FusedGatedKernel):
 
     @staticmethod
     def activation_func(x):
-        return gelu(x, x.dtype)
+        # Evaluate erf in fp32 before multiplying by value. The low-precision
+        # polynomial contracts differently for packed and scalar lanes.
+        return gelu(x, "float32")
 
 
 class GELUTanhAndMulFwdKernel(FusedGatedKernel):
