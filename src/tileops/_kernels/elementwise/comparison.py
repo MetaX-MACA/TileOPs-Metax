@@ -182,12 +182,21 @@ class LeBoolStorageFwdKernel(Uint8StorageBinaryKernel, BinaryPredicateFwdInterfa
         return T.bitwise_or(T.bitwise_xor(a, T.cast(1, "uint8")), b)
 
 
+# With the sign cleared, finite values sort below infinity and all NaNs above it.
+_FP32_INF_BITS = 0x7F800000
+
+
+def _float_magnitude_bits(x):
+    bits = T.reinterpret(T.cast(x, "float32"), "int32")
+    return T.bitwise_and(bits, T.int32(0x7FFFFFFF))
+
+
 class IsnanFwdKernel(FloatPredicateKernel, UnaryPredicateFwdInterface):
     """Element-wise isnan with torch-style bool output."""
 
     @staticmethod
     def op_func(x):
-        return T.isnan(T.cast(x, "float32"))
+        return _float_magnitude_bits(x) > _FP32_INF_BITS
 
 
 class IsinfFwdKernel(FloatPredicateKernel, UnaryPredicateFwdInterface):
@@ -195,7 +204,7 @@ class IsinfFwdKernel(FloatPredicateKernel, UnaryPredicateFwdInterface):
 
     @staticmethod
     def op_func(x):
-        return T.isinf(T.cast(x, "float32"))
+        return _float_magnitude_bits(x) == _FP32_INF_BITS
 
 
 class IsfiniteFwdKernel(FloatPredicateKernel, UnaryPredicateFwdInterface):
@@ -203,7 +212,7 @@ class IsfiniteFwdKernel(FloatPredicateKernel, UnaryPredicateFwdInterface):
 
     @staticmethod
     def op_func(x):
-        return T.isfinite(T.cast(x, "float32"))
+        return _float_magnitude_bits(x) < _FP32_INF_BITS
 
 
 class AlwaysFalseFwdKernel(TorchFallbackKernel, UnaryPredicateFwdInterface):
