@@ -306,10 +306,18 @@ def _segment_totals_kernel(M: int, N: int, op_kind: str, dtype: str, threads: in
     n_seg = -(-N // seg_len)
     ragged = n_seg * seg_len > N
     n_warps = max(threads // WARP_LANES, 1)
-    identity, combine = _identity_and_combine(op_kind)
 
     @tilelang.jit(out_idx=[1])
     def _func():
+        identity, combine = _identity_and_combine(op_kind)
+        # Fix the reduction order independently of load vectorization.
+        vec = _chunk_vec(chunk_len, "float32")
+        segment_layout = T.Fragment(
+            [seg_len],
+            forward_thread_fn=lambda j: (j // vec) % threads,
+            forward_index_fn=lambda j: (j // (threads * vec)) * vec + j % vec,
+        )
+
         @T.prim_func
         def main(
             x: T.Tensor[(M, N), dtype],
@@ -318,6 +326,7 @@ def _segment_totals_kernel(M: int, N: int, op_kind: str, dtype: str, threads: in
             with T.Kernel(n_seg, M, threads=threads) as (seg, row):
                 tx = T.get_thread_binding()
                 vals = T.alloc_fragment((seg_len,), "float32")
+                T.annotate_layout({vals: segment_layout})
                 part = T.alloc_local((1,), "float32")
                 other = T.alloc_local((1,), "float32")
                 warp_parts = T.alloc_shared((n_warps,), "float32")
