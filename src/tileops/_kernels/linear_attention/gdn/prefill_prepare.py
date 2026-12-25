@@ -17,6 +17,7 @@ from tileops._kernels.linear_attention.gdn.prefill_common import (
     block_inverse_macro,
     step_size,
 )
+from tileops._utils import is_maca
 
 
 @target_cache(maxsize=32)
@@ -217,6 +218,7 @@ def prefill_blocksolve_A_bthd_tl(
     block_k = 64
     accum_dtype = "float32"
     solve_dtype = dtype
+    maca_backend = is_maca()
     # A build that does not normalize never writes this tensor, and the host hands it one
     # token so the allocation carries no cost.
     rnorm_tokens = total_tokens if l2norm else 1
@@ -225,6 +227,7 @@ def prefill_blocksolve_A_bthd_tl(
         out_idx=[],
         pass_configs={
             tilelang.PassConfigKey.TL_ENABLE_FAST_MATH: True,
+            tilelang.PassConfigKey.TL_ENABLE_ASYNC_COPY: not maca_backend,
         },
         compile_flags=["-O3", "-DENABLE_BF16"],
     )
@@ -351,7 +354,8 @@ def prefill_blocksolve_A_bthd_tl(
                             ],
                             k3,
                         )
-                        T.ptx_wait_group(0)
+                        if not maca_backend:
+                            T.ptx_wait_group(0)
                     else:
                         for t, d in T.Parallel(block_c, block_k):
                             k0[t, d] = k[0, T.min(base + t, end - 1), khid, koff + d]
@@ -616,7 +620,7 @@ def prefill_blocksolve_A_bthd_tl(
 
         return prefill_blocksolve_A_bthd_tl
 
-    return _func(32)
+    return _func(64 if maca_backend else 32)
 
 
 @target_cache(maxsize=32)
